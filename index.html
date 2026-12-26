@@ -379,7 +379,6 @@
             const txLabels = { 'pickup': 'Pick Up', 'delivery': 'Delivery', 'bank-transfer': 'Bank/Wallet' };
             const locEl = $('delivery-location');
             const locLabel = locEl.options[locEl.selectedIndex] ? locEl.options[locEl.selectedIndex].text : '';
-            const txId = Array.from({length: 6}, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
             const lines = [
                 'Customer Details:',
                 'Name: ' + $('full-name').value.trim(),
@@ -404,9 +403,7 @@
                 if (method === 'bank') lines.push('Bank: ' + $('qatar-banks').value, 'IBAN: ' + $('iban-number').value.trim());
                 else lines.push('Wallet: ' + document.querySelector('input[name="wallet-type"]:checked').value, 'Wallet Number: ' + $('wallet-number').value.trim());
             }
-            const email = $('email-address').value.trim();
-            if (email) lines.push('Email: ' + email);
-            lines.push('', '', 'Transaction ID: #' + txId, '', 'Please confirm availability to proceed.');
+            lines.push('', 'Please confirm availability to proceed.');
             window.open('https://wa.me/' + whatsappPhoneNumber + '?text=' + encodeURIComponent(lines.join('\n')), '_blank');
             hideConfirmationModal();
         }
