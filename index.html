@@ -274,52 +274,140 @@
         </div>
     </div>
     <script>
-        // *** IMPORTANT: YOU MUST UPDATE THESE VARIABLES BEFORE USING THE SITE ***
-        // 1. Your WhatsApp phone number in international format without the '+'
+        // Orders WhatsApp number (international format, no '+') — to be replaced with Duncan's new number
         const whatsappPhoneNumber = '97431309960';
-        
-        // 2. The currency rates and fees
+
         const currencies = {
-            'kes': {
-                name: 'Kenyan Shilling',
-                symbol: 'KES',
-                isTiered: true,
-                // Define tiers based on QAR amount (QAR is the base for the tier)
-                tiers: [
-                    // Fee is set to 0% across all tiers as requested
-                    { maxQar: 2000, rate: 36.00, feePercent: 0.0, flatFee: 0.00 },
-                    { maxQar: 10000, rate: 35.90, feePercent: 0.0, flatFee: 0.00 },
-                    { maxQar: Infinity, rate: 35.90, feePercent: 0.0, flatFee: 0.00 }
-                ]
-            },
-            'ugx': {
-                name: 'Ugandan Shilling',
-                symbol: 'UGX',
-                isTiered: true,
-                rate: 990,
-            },
-            'tzs': {
-                name: 'Tanzanian Shilling',
-                symbol: 'TZS',
-                isTiered: true,
-                rate: 694,
-            }
+            'kes': { name: 'Kenyan Shilling', symbol: 'KES', tiers: [
+                { maxQar: 2000, rate: 36.00, feePercent: 0.0, flatFee: 0.00 },
+                { maxQar: 10000, rate: 35.90, feePercent: 0.0, flatFee: 0.00 },
+                { maxQar: Infinity, rate: 35.90, feePercent: 0.0, flatFee: 0.00 }
+            ]},
+            'ugx': { name: 'Ugandan Shilling', symbol: 'UGX', tiers: [
+                { maxQar: Infinity, rate: 990, feePercent: 0.0, flatFee: 0.00 }
+            ]},
+            'tzs': { name: 'Tanzanian Shilling', symbol: 'TZS', tiers: [
+                { maxQar: Infinity, rate: 694, feePercent: 0.0, flatFee: 0.00 }
+            ]}
         };
-
-        // 3. Static delivery fees in QAR
-        const deliveryFees = {
-            doha: 15.00,
-            outskirts: 25.00,
-            'far-from-doha': 35.00 
-        };
-        // 4. Minimum transaction amount in QAR
+        const deliveryFees = { doha: 15.00, outskirts: 25.00, 'far-from-doha': 35.00 };
         const minQAR = 100.00;
-
+        const fmt = n => (Math.round(n * 100) / 100).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        const $ = id => document.getElementById(id);
+        const cur = () => currencies[$('currency-select').value];
+        function tierFor(qar) { return cur().tiers.find(t => qar <= t.maxQar) || cur().tiers[cur().tiers.length - 1]; }
+        function txType() { return document.querySelector('input[name="transaction-type"]:checked').value; }
+        function deliveryFee() {
+            if (txType() !== 'delivery') return 0;
+            return deliveryFees[$('delivery-location').value] || 0;
+        }
+        function updateUI() {
+            const c = cur();
+            $('from-currency-symbol').textContent = c.symbol;
+            $('from-label').textContent = 'You Give (' + c.symbol + ')';
+            $('to-label').textContent = 'You Get (QAR)';
+            const rows = c.tiers.map(t => {
+                const range = c.tiers.length === 1 ? 'Rate'
+                    : t.maxQar === Infinity ? 'Over ' + fmt(c.tiers[c.tiers.length-2].maxQar) + ' QAR'
+                    : 'Up to ' + fmt(t.maxQar) + ' QAR';
+                return '<div class="flex justify-between"><span>' + range + '</span><b>1 QAR = ' + t.rate + ' ' + c.symbol + '</b></div>';
+            }).join('');
+            $('dynamic-rate-section').innerHTML =
+                '<div class="mb-6 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-900 space-y-1">' + rows + '</div>';
+        }
+        function render(qarGross) {
+            const tier = tierFor(qarGross);
+            const txFee = qarGross * tier.feePercent / 100 + tier.flatFee;
+            const delFee = deliveryFee();
+            const total = txFee + delFee;
+            const net = Math.max(qarGross - total, 0);
+            $('transaction-fee').textContent = fmt(txFee) + ' QAR';
+            $('delivery-fee').textContent = fmt(delFee) + ' QAR';
+            $('total-charges').textContent = fmt(total) + ' QAR';
+            $('final-qar-amount').textContent = fmt(net);
+            $('amount-warning').classList.toggle('hidden', !(qarGross > 0 && net < minQAR));
+            $('high-amount-warning').classList.toggle('hidden', !(qarGross > 10000));
+            return { tier, txFee, delFee, total, net };
+        }
+        function handleInput(source) {
+            const fromEl = $('from-amount'), toEl = $('to-amount');
+            if (source === 'from') {
+                const from = parseFloat(fromEl.value) || 0;
+                // Tier depends on QAR, so estimate with the first tier, then refine once.
+                let qar = from / cur().tiers[0].rate;
+                qar = from / tierFor(qar).rate;
+                toEl.value = from ? (Math.round(qar * 100) / 100) : '';
+                render(qar);
+            } else {
+                const qar = parseFloat(toEl.value) || 0;
+                const from = qar * tierFor(qar).rate;
+                fromEl.value = qar ? (Math.round(from * 100) / 100) : '';
+                render(qar);
+            }
+        }
+        function toggleTransactionDetails() {
+            $('delivery-location-container').classList.toggle('hidden', txType() !== 'delivery');
+            $('bank-transfer-container').classList.toggle('hidden', txType() !== 'bank-transfer');
+        }
+        function toggleTransferInputs() {
+            const method = document.querySelector('input[name="transfer-method"]:checked').value;
+            $('bank-details').classList.toggle('hidden', method !== 'bank');
+            $('wallet-details').classList.toggle('hidden', method !== 'wallet');
+        }
+        function currentOrder() {
+            const from = parseFloat($('from-amount').value) || 0;
+            const qar = parseFloat($('to-amount').value) || 0;
+            return { from, qar, ...render(qar) };
+        }
+        function showClientDetailsModal() {
+            const o = currentOrder();
+            if (!o.from || o.net < minQAR) { $('amount-warning').classList.remove('hidden'); return; }
+            $('client-details-modal').classList.add('open');
+        }
+        function hideClientDetailsModal() { $('client-details-modal').classList.remove('open'); }
+        function validateAndShowConfirmation() {
+            const name = $('full-name').value.trim(), mobile = $('mobile-number').value.trim();
+            if (!name || !mobile) { $('details-warning').classList.remove('hidden'); return; }
+            $('details-warning').classList.add('hidden');
+            const o = currentOrder(), c = cur();
+            $('modal-from-amount').textContent = fmt(o.from) + ' ' + c.symbol;
+            $('modal-to-amount').textContent = fmt(o.net) + ' QAR';
+            hideClientDetailsModal();
+            $('confirmation-modal').classList.add('open');
+        }
+        function hideConfirmationModal() { $('confirmation-modal').classList.remove('open'); }
+        function confirmAndSend() {
+            const o = currentOrder(), c = cur();
+            const lines = [
+                'Hello Dunroys Trading, I would like to place an exchange order.',
+                'Name: ' + $('full-name').value.trim(),
+                'Mobile: ' + $('country-code').value + ' ' + $('mobile-number').value.trim(),
+                'You Give: ' + fmt(o.from) + ' ' + c.symbol,
+                'Rate: 1 QAR = ' + o.tier.rate + ' ' + c.symbol,
+                'Transaction Fee: ' + fmt(o.txFee) + ' QAR',
+                'Delivery Fee: ' + fmt(o.delFee) + ' QAR',
+                'Total I Receive: ' + fmt(o.net) + ' QAR',
+                'Transaction Type: ' + txType()
+            ];
+            if (txType() === 'delivery') lines.push('Delivery Location: ' + $('delivery-location').value);
+            if (txType() === 'bank-transfer') {
+                const method = document.querySelector('input[name="transfer-method"]:checked').value;
+                if (method === 'bank') lines.push('Bank: ' + $('qatar-banks').value, 'IBAN: ' + $('iban-number').value.trim());
+                else lines.push('Wallet: ' + document.querySelector('input[name="wallet-type"]:checked').value, 'Wallet Number: ' + $('wallet-number').value.trim());
+            }
+            const email = $('email-address').value.trim();
+            if (email) lines.push('Email: ' + email);
+            window.open('https://wa.me/' + whatsappPhoneNumber + '?text=' + encodeURIComponent(lines.join('\n')), '_blank');
+            hideConfirmationModal();
+        }
         document.addEventListener('DOMContentLoaded', () => {
-            updateUI();
-            handleInput('from');
-            document.getElementById('proceed-button').addEventListener('click', showClientDetailsModal);
-            document.getElementById('details-cancel-button').addEventListener('click', hideClientDetailsModal);
-            document.getElementById('details-continue-button').addEventListener('click', validateAndShowConfirmation);
-            document.getElementById('cancel-button').addEventListener('click', hideConfirmationModal);
-     
+            updateUI(); handleInput('from');
+            $('proceed-button').addEventListener('click', showClientDetailsModal);
+            $('details-cancel-button').addEventListener('click', hideClientDetailsModal);
+            $('details-continue-button').addEventListener('click', validateAndShowConfirmation);
+            $('cancel-button').addEventListener('click', hideConfirmationModal);
+            $('confirm-button').addEventListener('click', confirmAndSend);
+        });
+    </script>
+</body>
+</html>
